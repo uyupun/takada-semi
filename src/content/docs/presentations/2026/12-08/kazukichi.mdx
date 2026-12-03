@@ -1,0 +1,103 @@
+---
+title: dependabot-auto-merge - Dependabot PRの自動マージアクション
+author: kazukichi
+---
+import Author from '@components/Author.astro';
+
+<Author frontmatter={frontmatter} />
+
+## はじめに
+
+- 以前の発表 [Dependabot 運用ノウハウ](https://semi.uyupun.tech/presentations/2026/05-28/kazukichi/) では、Dependabotの運用をGitHub Actionsで自動化する方法を紹介した
+- その中で、DependabotのPRの自動マージと、自動マージが失敗したときの再実行を、それぞれワークフローとして各リポジトリに直接書いていた
+- 今回はその仕組みをcomposite actionとして切り出し、1つのリポジトリにまとめた
+- 現時点で、自分が管理する8リポジトリで採用している
+- ここでは、なぜ切り出して既存のアクションを使わず自作したか、何ができるか、どう検証しているかを紹介する
+- リポジトリ: https://github.com/oborodice/dependabot-auto-merge
+
+## モチベーション
+
+- 自動マージと再実行のワークフローは、7〜8リポジトリにほぼ同じ内容で分散していた
+- 修正するたびに全リポジトリへ同じPRを出す必要があり、メンテナンスのコストが高い
+- 実際に再実行のワークフローは、追加してから半年の間に3回修正している
+- 修正が一部で漏れたり、リポジトリごとに処理が微妙にずれたりする可能性もある
+- そこで、処理を1か所で直せば全リポジトリに反映されるよう、独立したアクションとして切り出すことにした
+
+## fastify/github-action-merge-dependabotとの比較
+
+- 今の使い方は、互換性のある更新にあたるpatchとminorを一律でマージするだけなので、必要な機能は少ない
+- 既存のアクションとしては [fastify/github-action-merge-dependabot](https://github.com/fastify/github-action-merge-dependabot) があり、除外するパッケージ/開発用と本番用の依存ごとのマージ範囲/マージしてよい時間帯まで指定できる
+- ただし、常にbotがPRを承認してからマージする作りのため、リポジトリ設定の「Allow GitHub Actions to create and approve pull requests」をオンにする必要がある
+- この設定はリポジトリ全体に効くため、書き込み権限のある人がワークフローに自分のPRを承認させ、承認必須のルールをすり抜けられるようになる
+- 導入先のリポジトリにも、この設定をオフにしているものがある
+- そのため、承認の設定を緩めずに済むよう、必要な機能だけを持つアクションを自作した
+
+## GitHub Actionsのアクションの種類
+
+- 他のリポジトリのワークフローから `uses:` で呼び出すアクションは自作でき、JavaScript/Dockerコンテナ/compositeの3種類がある
+- JavaScriptのアクションは、Node.jsで書いたコードをランナー上で直接動かすもので、Linux/macOS/Windowsのどれでも使える
+- Dockerコンテナのアクションは、実行環境ごとコンテナに詰めて動かすもので、OSやツールを固定できる反面、Linuxのランナーでしか動かず、コンテナの用意に時間がかかる
+- composite actionは、シェルのコマンドや他のアクションの呼び出しを `action.yml` にステップとして並べ、1つのアクションにまとめたもので、Linux/macOS/Windowsのどれでも使える
+- 今回は、 [dependabot/fetch-metadata](https://github.com/dependabot/fetch-metadata) というアクションの呼び出しとシェルスクリプトだけで処理を組めるため、composite actionを採用した
+
+## できること
+
+### 主な機能
+
+- Dependabotが作ったPRのうち、指定した更新の種類のものだけを自動でマージする
+  - 更新の種類はセマンティックバージョニングのpatch/minor/majorの3つで、それぞれ互換性のあるバグ修正/互換性のある機能追加/互換性のない変更を表す
+- マージに失敗した場合は、10〜30秒のランダムな間隔をあけて、最初の1回を含め5回まで試す
+
+### 使い方
+
+- 使う側のジョブでは、ビルドやテストのステップの後に置く想定で、ビルドが通らなければマージのステップまで進まない
+- PRのマージに書き込み権限が要るため、 `permissions` で `contents` と `pull-requests` に `write` を与える
+
+```yaml
+...
+on:
+  pull_request:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  auto-merge:
+    runs-on: ubuntu-latest
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    steps:
+      # ここでビルドとテストを行う
+      - uses: oborodice/dependabot-auto-merge@v2
+        with:
+          update-types: patch,minor
+```
+
+- この例では `update-types` に `patch,minor` を指定しているため、patchとminorの更新をマージし、majorの更新は手で確認する
+- ただしパッケージによってはminorの更新でも破壊的変更を含むことがあるため、運用上は注意が要る
+- gitのタグで指定した依存では、Dependabotがバージョンの代わりにコミットのSHAを書くため、常にmajorとして扱われ、この例の設定ではマージされない
+
+### アクションの入力
+
+|入力|既定値|内容|
+|:--|:--|:--|
+|`github-token`|`${{ github.token }}`|メタデータの取得とマージに使うトークン|
+|`update-types`|`patch`|カンマ区切りで並べた、マージする更新の種類|
+|`merge-method`|`merge`|`merge` / `squash` / `rebase` のいずれかで指定するマージの方法|
+
+## 検証・テスト
+
+- コミットの直前に走るGitフック(pre-commit)を [lefthook](https://github.com/evilmartians/lefthook) で管理し、次の3つを実行している
+  - [action-validator](https://github.com/mpalmer/action-validator) で `action.yml` のスキーマを検証する
+  - [ShellCheck](https://www.shellcheck.net/) でシェルスクリプトを静的解析する
+  - シェルスクリプト向けのテストフレームワーク [bats](https://github.com/bats-core/bats-core) でテストを実行する
+- これらのツールのバージョンは [mise](https://mise.jdx.dev/) で揃えている
+- メンテナンスするのが自分だけなので、CIは置かずpre-commitでのチェックに留めた
+- ワークフローをローカルのコンテナで実行できる [act](https://github.com/nektos/act) は導入していない
+- 更新の種類の判定ややり直しのロジックはbatsで確かめられ、DependabotのPRのイベントやGitHub上でのマージはactでも再現できないため、現時点では導入の手間に見合うほどのメリットがないと考えた
+
+## おわりに
+
+- アクションとして切り出してからしばらく経つが、安定して動作しており、メンテナンスのコストもかなり下がった
+- アクションを自作したのは初めてだったが、思っていた以上に簡単だった
+- 今後も、リポジトリ間で重複している処理は積極的にアクションとして切り出していきたい
