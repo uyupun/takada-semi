@@ -1,0 +1,114 @@
+---
+title: 理想の外付けSSDをつくろう
+author: kazukichi
+---
+import Author from '@components/Author.astro';
+import ContentImage from '@components/ContentImage.astro';
+
+<Author frontmatter={frontmatter} />
+
+## はじめに
+
+- 5年以上使っていた外付けSSDが、容量・速度・寿命のいずれの面でも限界に近づいたため、買い替えを検討した
+- 既製品には条件を満たすものが見つからず、SSDエンクロージャと中身のSSDを別々に買って組み立てることにした
+- 今回は、その経緯と、部品の選定から構築までを紹介する
+- なお、1年以上前の話になる
+
+## 前提
+
+- 当時使っていたのはI-O DATAの [SSPH-UT480K/E](https://www.amazon.co.jp/dp/B07R1W3RGZ) で、容量は480GB
+- 学生時代にアルバイト代で買ったもので、デザインが気に入ったという程度の理由で選んでいた
+
+<ContentImage path="2026/12-15/kazukichi/01.jpg" width="350" />
+
+- 空き容量は80GB程度まで減っていた
+
+<ContentImage path="2026/12-15/kazukichi/02.png" width="700" />
+
+- 接続はUSB 3.1 Gen1で、大きなファイルを扱うたびに読み込みの遅さが気になっていた
+- 耐用年数の面でも、いつ壊れてもおかしくない時期に入っていた
+
+## 求める条件
+
+- 容量は1TB以上あり、しばらく空きを気にせず使えること
+- インタフェースが速度のボトルネックにならないこと
+- 価格に対して容量と速度の釣り合いが取れていること
+
+## 既製品の限界
+
+- 初めはUSB接続の完成品を探していた
+- 速度の条件から、候補はThunderbolt 3/4やUSB4に対応した製品に絞られた
+- そうした外付けは数が少なく、容量の条件まで満たすものは予算に収まらなかった
+
+## SSDエンクロージャという選択肢
+
+- 調べる中で、内蔵用のM.2 NVMe SSDを挿して外付けストレージにするSSDエンクロージャの存在を知った
+  - M.2は現在の内蔵SSDで主流の形状規格で、2.5インチの筐体もケーブルも要らず、基板に直接挿す小さなカード状になっている
+  - NVMe(Non-Volatile Memory Express)はSSDとやり取りする手順を定めたプロトコルで、HDD向けに作られたSATAより並列に多くの読み書きを捌ける
+  - PCIe(PCI Express)はそのやり取りが通る配線側の規格で、グラフィックスカードなどにも使われている
+- 筐体と中身のSSDを別々に選べるため、完成品より条件に合う組み合わせを作りやすい
+- 後からSSDだけを容量の大きいものへ入れ替えられる点も、長く使ううえで都合が良い
+
+## SSDエンクロージャの選定
+
+- 選んだのはOWC Envoy Express
+- Thunderbolt 3接続で、メーカー公称の実効速度は1553MB/s程度
+- バスパワー駆動のため外部電源が要らず、ケーブルも本体に一体化している
+- 同社は完成品の外付けSSDも販売しているが、先述の理由からSSDエンクロージャのほうを選んだ
+- 以前買った [OWC Thunderbolt Hub](https://www.owc.com/solutions/thunderbolt-hub) の使い勝手が良かったことも、このブランドを選んだ理由の1つ
+- Thunderbolt認証を取ったSSDエンクロージャ自体、選択肢はそれほど多くない印象だった
+
+## SSDの選定
+
+- メーカーの数が多く、全てを調べるのは現実的でないため、名前を知っていたIntelとKIOXIAに候補を絞った
+- 選んだのは [KIOXIA EXCERIA PRO](https://www.kioxia.com/ja-jp/personal/ssd/exceria-pro.html) の1TB
+- 形状は幅22mm・長さ80mmのM.2 2280、インタフェースはPCIe Gen4 x4で、公称の読み出し速度は7300MB/s
+- ただしこの値は先述のSSDエンクロージャ側の実効値を大きく上回るため、速度を決めるのはSSDではなくThunderbolt 3の側になる
+- 2TBも検討したが、すぐには埋まらないだろうという見込みで1TBにした
+
+## 組み立て
+
+- 用意したのはSSDエンクロージャと中身のSSDの2つだけ
+
+<ContentImage path="2026/12-15/kazukichi/03.jpg" width="700" />
+
+- SSDエンクロージャには収納ケースと精密ドライバーが同梱されており、工具を別に買う必要はなかった
+
+<ContentImage path="2026/12-15/kazukichi/04.jpg" width="700" />
+
+- SSDは基板がむき出しで、ヒートシンクは付いていない
+
+<ContentImage path="2026/12-15/kazukichi/05.jpg" width="700" />
+
+- SSDエンクロージャは両端のネジを外すと基板ごと引き出せる
+
+<ContentImage path="2026/12-15/kazukichi/06.jpg" width="700" />
+
+- M.2スロットにSSDを斜めに挿し、反対側をネジで留めれば固定できる
+
+<ContentImage path="2026/12-15/kazukichi/07.jpg" width="700" />
+
+- あとは基板を筐体に戻してネジを留め直せば完了する
+
+## フォーマット
+
+- 繋ぐと未初期化の状態で認識され、接続の表記はUSBではなくPCI-Expressになる
+
+<ContentImage path="2026/12-15/kazukichi/08.png" width="700" />
+
+- 初期化はmacOSのディスクユーティリティから行った
+- 主に使うのはMacだが、LinuxやWindowsから読み書きする可能性を考えてフォーマットはexFATにした
+- APFSに比べると速度や堅牢性では劣るが、OSをまたいでそのまま扱えることを優先した
+- 方式は、macOSで標準的に使われるGUIDパーティションマップとした
+
+<ContentImage path="2026/12-15/kazukichi/09.png" width="700" />
+
+- 初期化が終わると、約1TBのボリュームとしてマウントされる
+
+<ContentImage path="2026/12-15/kazukichi/10.png" width="700" />
+
+## おわりに
+
+- 部品を選んで組み立てるという工程に自作らしさがあり、選定も構築も面白かった
+- 運用の面でも、今のところ特に不満はない
+- 次に買い替えるときは、RAIDを組んでネットワーク経由でアクセスできる構成にしてみたい
