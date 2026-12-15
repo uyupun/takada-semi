@@ -20,13 +20,6 @@ export default defineConfig({
           lang: "ja",
         },
       },
-      social: [
-        {
-          icon: "github",
-          label: "GitHub",
-          href: "https://github.com/uyupun/takada-semi",
-        },
-      ],
       sidebar: [
         {
           label: "コンセプト",
