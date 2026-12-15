@@ -1,0 +1,321 @@
+---
+title: Chrome 拡張への公開
+author: takashi
+---
+
+import Author from "@components/Author.astro";
+import ContentImage from '@components/ContentImage.astro';
+
+<Author frontmatter={frontmatter} />
+
+## 概要
+
+自作の Web アプリ「[Sill Sky](https://sill-sky.lolipop-now.app)」を Chrome 拡張にして、[Chrome ウェブストアで公開した](https://chromewebstore.google.com/detail/dfcigemmedjkgfbajlcflhbjeibifced)。
+Chrome 拡張の概要、費用と制限、公開手順、注意点をまとめる。
+
+Sill Sky は、現在地の時刻と天気に合わせた空を、ピクセルアートで表示する Web アプリ。拡張版では、ブラウザのサイドパネルに表示する。
+
+<ContentImage path="2026/12-15/takashi/01.png" width="600" alt="Chrome ウェブストアの Sill Sky のページ" />
+
+## Chrome 拡張とは
+
+ブラウザに機能を追加するプログラムで、HTML・CSS・JavaScript で作る。`manifest.json` という設定ファイルを置いたフォルダが 1 つの拡張になる。
+現在の仕様は Manifest V3（MV3）。
+
+### 主な構成要素
+
+| 要素 | 役割 |
+| --- | --- |
+| `manifest.json` | 名前・バージョン・権限・使うファイルなどを書く設定ファイル。必須 |
+| Service Worker（background） | 画面とは別に、ブラウザの裏側で動くスクリプト。ボタンのクリックなどのイベントを処理する |
+| Content Script | 開いている Web ページ内で動くスクリプト。ページの内容の取得や書き換えができる |
+| 拡張のページ | ポップアップやサイドパネルなどの画面 |
+
+### Service Worker とは
+
+Web ページとは別に、ブラウザの裏側で動く JavaScript。ページを開いていなくても動く。
+Web サイトでは、オフライン対応のためのキャッシュや、プッシュ通知の受信などに使う。拡張では、ツールバーのボタンのクリックやタブの更新など、ブラウザで起きたイベントを受け取って処理する。
+
+- 常に動いているわけではなく、イベントが起きると起動し、30 秒間何もないと停止する
+- 停止すると変数の中身は消えるため、残したいデータは `chrome.storage` などに保存する
+- 画面を持たないため、`document` などの DOM は操作できない。画面の処理は、拡張のページや Content Script に書く
+
+Sill Sky では、ボタンを押したときにサイドパネルを開く設定だけを書いている（後述の `background.js`）。
+
+### 表示方法
+
+Sill Sky は作業中も表示しておきたいので、サイドパネルにした。
+
+| 表示方法 | 特徴 |
+| --- | --- |
+| サイドパネル | ブラウザの横に開く。タブを切り替えても開いたまま |
+| 新しいタブ | 新しいタブを開いたときの画面を置き換える。別のページに移動すると見えなくなる |
+| ポップアップ | ツールバーのボタンの下に開く。外側をクリックすると閉じる |
+
+## 費用と制限
+
+無料・有料のプランはなく、最初に登録料を払えば公開できる。
+
+| 項目 | 内容 |
+| --- | --- |
+| 登録料 | 5 ドル（初回のみ） |
+| 公開できる数 | 新規のアカウントは 2 つまで（テーマは対象外）。ダッシュボードから上限の引き上げを申請できる |
+| パッケージのサイズ | 2GB まで |
+| 有料で売る場合 | ストアの決済機能は廃止されているため、外部の決済サービスを使う |
+
+- 公開数の上限は 2026年8月20日に変更された。公開中の拡張の品質や利用状況などをもとに、アカウントごとに決まる
+  - 拡張の利用が少ない場合や、アカウントの利用歴が浅い場合は、申請が通らないことがある
+
+## Web アプリを拡張にする
+
+Sill Sky は Astro で作った静的サイトなので、ビルドしたファイルに `manifest.json`・`background.js`・アイコンを追加した。
+
+### manifest.json
+
+```json
+{
+  "manifest_version": 3,
+  "name": "Sill Sky — 移ろう季節と空模様",
+  "version": "1.0.0",
+  "description": "ブラウザの横に、もう一枚の窓。（以下略。132文字まで）",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": { "default_title": "Sill Sky をひらく" },
+  "side_panel": { "default_path": "index.html" },
+  "background": { "service_worker": "background.js" },
+  "permissions": ["sidePanel", "geolocation"],
+  "minimum_chrome_version": "116"
+}
+```
+
+- 権限（`permissions`）は必要なものだけにする。審査のときに 1 つずつ理由を書く必要があり、不要な権限があると却下されることがある
+- 名前・説明・バージョンは、ストアにもこの値が表示される。ダッシュボードでは変更できない
+
+### background.js
+
+ツールバーのボタンを押したときに、サイドパネルを開くようにする。
+
+```js
+chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+```
+
+### Web 版からの変更点
+
+- PWA・OGP の設定、全画面表示、Picture-in-Picture を外した
+- 2 回目以降は、音を止めた状態で開くようにした
+- レイアウトはスマホ用のものをそのまま使った
+
+<ContentImage path="2026/12-15/takashi/02.png" width="600" alt="サイドパネルの幅で表示した Sill Sky のメニュー" />
+
+## 公開手順
+
+### 1. ローカルで動作確認する
+
+1. `chrome://extensions` を開き、右上の「デベロッパー モード」をオンにする
+2. 「パッケージ化されていない拡張機能を読み込む」で、`manifest.json` があるフォルダを選ぶ
+
+後述の `_` のエラーは、ここで気づいた。
+
+### 2. デベロッパー登録をする
+
+1. Google アカウントの 2 段階認証をオンにする（公開・更新に必須）
+2. [デベロッパー ダッシュボード](https://chrome.google.com/webstore/devconsole)を開き、規約に同意して登録料 5 ドルを払う
+3. パブリッシャー名と連絡先メールを設定する（メールは確認が必要）
+4. 事業者（トレーダー）か非事業者かを選択する
+
+- パブリッシャー名と連絡先メールはストアに公開される
+  - 今回は Google Workspace のエイリアスで、問い合わせ用のアドレスを作った（追加料金なし）
+- 事業者を選ぶと、名前・住所・電話番号もストアに公開される（EU のデジタルサービス法への対応）
+  - Sill Sky は無料で広告や課金もないため、非事業者にした。あとから変更できる
+
+### 3. 掲載する素材を用意する
+
+| 項目 | 条件 | 必須 |
+| --- | --- | --- |
+| 拡張の ZIP | `manifest.json` を ZIP のルートに置く | ○ |
+| 説明文 | 機能や使い方を書く | ○ |
+| アイコン | 128×128 の PNG。絵は 96×96 にして、周囲 16px を透明にする | ○ |
+| スクリーンショット | 1280×800 か 640×400。1〜5 枚 | ○（1 枚以上） |
+| 小さいプロモーション タイル | 440×280 | 任意（ない場合、表示順が後ろになる） |
+| プライバシーポリシーの URL | ユーザーのデータを扱う場合に必要 | △ |
+
+ZIP はフォルダごとではなく、中身を圧縮する。
+
+```bash
+cd dist-extension
+zip -r -X ../dist-extension.zip . -x '*.DS_Store'
+```
+
+### 4. ダッシュボードで入力する
+
+「新しいアイテム」から ZIP をアップロードし、各タブを入力する。
+
+| タブ | 入力するもの |
+| --- | --- |
+| ストアの掲載情報 | 説明、カテゴリ、言語、画像、ホームページとサポートの URL |
+| プライバシーへの取り組み | 単一用途の説明、権限ごとの理由、リモートコードの有無、扱うデータ、プライバシーポリシーの URL |
+| 配布 | 公開範囲（公開 / 限定公開 / 非公開）、地域 |
+| テストの手順 | 審査の担当者へのメモ（任意） |
+
+「プライバシーへの取り組み」に入力した内容は以下。
+
+| 項目 | 入力した内容 |
+| --- | --- |
+| 単一用途 | ブラウザのサイドパネルに、いまの場所と時刻の空をピクセルアートで描いた窓を表示します。 |
+| `sidePanel` の理由 | ツールバーのボタンから、窓をサイドパネルに表示するため。 |
+| `geolocation` の理由 | いまの場所の太陽と月の位置を計算し、その土地の天気を Open-Meteo から取るため。（以下略） |
+| リモートコード | 使っていない（スクリプトはすべて同梱） |
+| 扱うデータ | 位置情報のみ |
+
+### 5. 審査に出す
+
+- 「審査のため送信」から提出する
+- 提出時に自動公開をオフにすると、審査後に手動で公開できる。30 日以内に公開しないと下書きに戻る
+- 審査期間は数日程度で、長いと数週間かかる。Sill Sky は 1 日かからなかった
+  - 新規の開発者や拡張、強い権限（`tabs`・`cookies`・`<all_urls>` など）がある場合は長くなりやすい
+
+### 6. 更新する
+
+`manifest.json` の `version` を上げて ZIP を作り直し、再度審査に出す。審査中も、公開中のバージョンには影響しない。
+
+## 注意点
+
+### `_` で始まるフォルダがあると読み込めない
+
+ビルドしたフォルダを Chrome に読み込むと、以下のエラーが出た。
+
+```
+Cannot load extension with file or directory name _astro.
+Filenames starting with "_" are reserved for use by the system.
+```
+
+`_` で始まる名前は Chrome が予約している（翻訳ファイルを置く `_locales` など）。
+Astro は JS や CSS を `_astro` フォルダに出力するため、そのままでは読み込めない。Next.js の `_next` も同様。
+
+Astro の場合、出力先のフォルダ名は `build.assets` で変更できる。拡張のビルドのときだけ `assets` に変更した。
+
+```js
+// astro.config.mjs
+export default defineConfig({
+  build: { assets: process.env.SILL_SKY_EXTENSION ? 'assets' : '_astro' },
+});
+```
+
+Chrome 158 で確認したところ、エラーになるのはルート直下だけだった。
+
+| 置いたファイル | 結果 |
+| --- | --- |
+| `_astro/a.js` | エラー |
+| `_a.js` | エラー |
+| `assets/_astro/a.js` | 読み込める |
+| `assets/_a.js` | 読み込める |
+
+### インラインスクリプトは動かない
+
+インラインスクリプトは、HTML の中に直接書いた JavaScript のこと。`<script>` タグの中に書いた処理や、`onclick` などの属性に書いた処理が該当する。
+通常の Web ページでは動くが、拡張のページでは実行されない。
+
+```html
+<!-- 動かない：HTML の中に処理を書いている -->
+<button onclick="openMenu()">メニュー</button>
+<script>
+  function openMenu() { /* ... */ }
+</script>
+```
+
+処理を別の JS ファイルに移し、`src` で読み込めば動く。
+
+```html
+<!-- 動く：処理は menu.js に書いている -->
+<button id="menu">メニュー</button>
+<script src="menu.js"></script>
+```
+
+```js
+// menu.js
+const button = document.querySelector('#menu');
+button.addEventListener('click', () => { /* ... */ });
+```
+
+これは、拡張のページに Content Security Policy（CSP）の `script-src 'self'` がデフォルトで設定されているため。CSP は、ページで実行できるスクリプトの読み込み元を制限する仕組みで、`'self'` は拡張に同梱したファイルだけを許可するという意味になる。
+外部から不正なスクリプトを埋め込まれても、実行されないようにするための制限で、拡張側の設定で緩めることはできない。
+
+自分で書いていなくても、フレームワークが出力することがある。Astro の場合、小さいスクリプトは自動で HTML に埋め込まれる（デフォルトは 4KB 未満。`vite.build.assetsInlineLimit` で変更できる）。
+Sill Sky では、インラインスクリプトや `_` で始まる名前が含まれていたら、ビルドをエラーにしている。
+
+### 保存しなくてもプライバシーポリシーが必要
+
+Sill Sky は位置情報を保存しないが、天気を取るために緯度と経度を Open-Meteo に送っている。
+ストアの規約では、データの送信や利用も対象になるため、Web サイトに[プライバシーポリシー](https://sill-sky.lolipop-now.app/privacy/)のページを追加した。
+
+### アカウントのメールアドレスは変えられない
+
+登録に使った Google アカウントのメールアドレスは、あとから変更できない。変更する場合は、新しいアカウントを作って拡張の移管を申請する。
+公式ドキュメントでは、公開専用のアカウントを作ることが推奨されている。連絡先メールは別に設定できる。
+
+### 拡張のサイズ
+
+公開後に確認すると、サイズが 8.98MiB あった。内訳はほとんどが音とフォントだった。
+
+| 中身 | サイズ（約） |
+| --- | --- |
+| 環境音（mp3 12 本） | 7.3MiB |
+| 日本語フォント | 1.7MiB |
+| JS・CSS・HTML・アイコン | 0.2MiB |
+
+Web 版では必要なファイルだけ読み込まれるが、拡張にはすべて同梱される。以下の方法で減らせる（1.0.0 では未対応）。
+
+- `woff` を外して `woff2` だけにする（約 0.9MiB 減）。Chromium 系のブラウザはすべて `woff2` に対応している
+- 画面で使う文字を含まないフォントファイルを外す（約 0.5MiB 減）
+- 音を Opus などの軽い形式に変える
+
+フォントを同梱する場合は、ライセンスの確認も必要。Sill Sky で使っている DotGothic16 と Pixelify Sans は SIL Open Font License で、商用利用や同梱はできるが、著作権表示とライセンスを含める必要がある。
+
+### Chrome 以外のブラウザ
+
+Edge や Brave など Chromium 系のブラウザでも、Chrome ウェブストアから拡張をインストールできる。ただし、対応している API はブラウザによって異なる。
+サイドパネルの場合、Edge は対応しているが、Opera は `sidebar_action` という別の仕組みを使う。
+
+### Claude in Chrome でダッシュボードを操作できない
+
+Claude in Chrome でダッシュボードに入力しようとしたが、`The extensions gallery cannot be scripted` というエラーになった。
+Chrome の制限で、拡張からウェブストアのページは操作できない。入力は手動で行った。
+
+## まとめ
+
+- 費用は登録料の 5 ドルだけで、審査も 1 日かからなかった
+- 静的な Web アプリは、少ない変更で拡張にできる
+- ストアへの入力項目が多いため、説明文・画像・権限の理由・プライバシーポリシーは先に用意しておく
+
+## 参照
+
+- [Sill Sky — 移ろう季節と空模様 | Chrome ウェブストア](https://chromewebstore.google.com/detail/dfcigemmedjkgfbajlcflhbjeibifced)
+- [Hello World extension（手元での読み込み方） | Chrome for Developers](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world)
+- [chrome.sidePanel | Chrome for Developers](https://developer.chrome.com/docs/extensions/reference/api/sidePanel)
+- [About extension service workers | Chrome for Developers](https://developer.chrome.com/docs/extensions/develop/concepts/service-workers)
+- [The extension service worker lifecycle | Chrome for Developers](https://developer.chrome.com/docs/extensions/develop/concepts/service-workers/lifecycle)
+- [Content Security Policy | Chrome for Developers](https://developer.chrome.com/docs/extensions/reference/manifest/content-security-policy)
+- [Scripts and event handling | Astro Docs](https://docs.astro.build/en/guides/client-side-scripts/)
+- [Use geolocation | Chrome for Developers](https://developer.chrome.com/docs/extensions/how-to/web-platform/geolocation)
+- [Register your developer account | Chrome for Developers](https://developer.chrome.com/docs/webstore/register)
+- [Set up your developer account | Chrome for Developers](https://developer.chrome.com/docs/webstore/set-up-account)
+- [2-Step Verification | Chrome for Developers](https://developer.chrome.com/docs/webstore/program-policies/two-step-verification)
+- [Trader FAQ | Chrome for Developers](https://developer.chrome.com/docs/webstore/program-policies/trader-verification-faq)
+- [登録料 5 ドルの記載があるブログ記事 | Chrome for Developers](https://developer.chrome.com/blog/cws-role-expansion-developer-dashboard)
+- [公開数の上限の変更（2026年8月20日） | Chrome for Developers](https://developer.chrome.com/blog/cws-review-updates-2026)
+- [Chrome Web Store Payments — Deprecation Notice | Chromium Extensions](https://groups.google.com/a/chromium.org/g/chromium-extensions/c/XLeZ6iKiuVI)
+- [Accepting payment from users | Chrome for Developers](https://developer.chrome.com/docs/webstore/program-policies/accepting-payment)
+- [Prepare your extension | Chrome for Developers](https://developer.chrome.com/docs/webstore/prepare)
+- [Supplying images | Chrome for Developers](https://developer.chrome.com/docs/webstore/images)
+- [Fill out the privacy fields | Chrome for Developers](https://developer.chrome.com/docs/webstore/cws-dashboard-privacy)
+- [User Data FAQ | Chrome for Developers](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq)
+- [Prepare to publish: set up distribution | Chrome for Developers](https://developer.chrome.com/docs/webstore/cws-dashboard-distribution)
+- [Publish in the Chrome Web Store | Chrome for Developers](https://developer.chrome.com/docs/webstore/publish)
+- [Chrome Web Store review process | Chrome for Developers](https://developer.chrome.com/docs/webstore/review-process)
+- [Update your Chrome Web Store item | Chrome for Developers](https://developer.chrome.com/docs/webstore/update)
+- [Develop an extension for the Microsoft Edge sidebar | Microsoft Learn](https://learn.microsoft.com/microsoft-edge/extensions/developer-guide/sidebar)
+- [SIL Open Font License](https://openfontlicense.org/)
