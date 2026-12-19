@@ -1,4 +1,4 @@
 [tools]
-node = "24.13.0"
-pnpm = "10.28.1"
-actionlint = "latest"
+node = "26.15.0"
+pnpm = "10.34.10"
+actionlint = "1.7.12"
