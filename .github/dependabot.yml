@@ -9,6 +9,8 @@ updates:
       - dependency-type: "direct"
     versioning-strategy: "increase"
     rebase-strategy: "auto"
+    cooldown:
+      default-days: 7
     groups:
       astro:
         patterns:
@@ -21,3 +23,5 @@ updates:
       interval: "weekly"
     open-pull-requests-limit: 20
     rebase-strategy: "auto"
+    cooldown:
+      default-days: 7
