@@ -1,0 +1,267 @@
+---
+title: "CSSでタイツのデニールを表現する ─ PostCSSとPaint API"
+author: kazukichi
+---
+import Author from '@components/Author.astro';
+import ContentImage from '@components/ContentImage.astro';
+
+<Author frontmatter={frontmatter} />
+
+## はじめに
+
+- [グラフィックス全般 Advent Calendar 2026](https://qiita.com/advent-calendar/2026/graphics) の22日目の記事
+- タイツのデニールから着想を得て、CSSの透け感をデニールで指定できるようにした
+- こんなかんじで書ける
+
+```css
+.tights { opacity: 30den; }                                    /* 透け感の値として */
+.tights { --denier: 30; --zoom: 10; mask-image: paint(knit); } /* 編み目として */
+```
+
+<ContentImage path="2026/12-22/kazukichi/01.gif" width="500" />
+
+- ソースコードは https://github.com/oborodice/css-denier にある
+- デモは https://oborodice.github.io/css-denier/ で体験できる
+
+## 冬といえばタイツ
+
+- 冬はタイツの季節
+- パッケージには「30デニール」「60デニール」「80デニール」と数字が並んでいて、数字が大きいほど透けにくい
+  - 特定のデニールのタイツにフェチズムを感じる人も多いのでは
+  - 自分は60デニールが好き
+- 数字で透け感を指定する、という仕組みはCSSの `opacity` に似ている
+
+## デニールとは
+
+- デニールは、糸の太さを重さで表す単位で、9000mで1gの糸が1デニール(1D)
+  - 9000mで60gなら60デニール(60D)
+- タイツの「30デニール」は、「30デニールの糸で編んだタイツ」という意味
+
+### なぜこんな奇妙な単位なのか
+
+- デニールは、もともとフランスの小額硬貨の名前
+- 絹の取引が盛んだったリヨンでは、一定の長さの生糸がこの硬貨何枚分の重さかで、糸の太さを表していた
+  - 重さで太さを表すのはこの名残
+- 1900年のパリの会議で、「9000mの生糸の重さ(g)」としてメートル法で定義し直された
+- 9000mという中途半端な長さの理由は、はっきりした資料が見つからなかった
+  - 蚕の吐く絹糸1本がおよそ1デニールなので、絹を基準にした数字ではあるらしい
+- 国際規格(ISO)ではテックス(1000mで何gか)が標準だが、タイツやストッキングでは今もデニールが使われている
+
+## CSSにもデニールがほしい
+
+- デニールがopacityに似ているなら、opacityの値をデニールで書けたら面白そう
+- 例えば `opacity: 30den` と書きたいが、CSSには独自の単位を追加する仕組みがない
+- それなら、ブラウザに届く前に `30den` を数値に変換すれば良い
+
+## 値として扱う ─ PostCSSでopacityに変換する
+
+### PostCSSとは
+
+- PostCSSは、ブラウザに届く前のCSSをJavaScriptで変換するツール
+- 変換の中身はプラグインとして書く
+  - 有名なプラグインに、ベンダープレフィックスを自動で付けるAutoprefixerがある
+- Viteは標準でPostCSSに対応しているので、設定ファイルにプラグインを書くだけで使える
+
+### デニールをopacityにする式
+
+- opacityは0〜1の値なので、デニールに比例させると、どこかで1を超えてしまう
+- そこで、デニールが大きくなるほどopacityの増え方がゆるやかになり、1に近づいていく曲線として、指数関数を借りてきた
+
+```
+opacity = 1 - exp(-デニール / 35)
+```
+
+- `exp(-デニール / 35)` は、タイツを通り抜ける光の割合
+  - ※ `exp(x)` は、ネイピア数 e(約2.72)のx乗
+  - ※ 2のx乗でも係数を変えれば同じ曲線になるが、JavaScriptの `Math.exp` でそのまま書けるのでeにした
+- 通り抜ける光は、0Dなら1(全部通る)で、35D増えるごとにeで割られて、約0.37倍に減っていく
+- どれだけデニールを大きくしても0にはならず、0に近づいていく
+- 通り抜ける光を1から引いた、さえぎられる光の割合がopacity
+- この形は、光が半透明な層を通るときの法則(ランベルト・ベールの法則)と同じ
+  - デニールを層の厚さとみなしたが、タイツが本当にこの通りに透けるわけではない
+- 係数の35は、30Dでopacityが約0.58(半分くらい透ける)、80Dで約0.9(ほぼ透けない)になるように選んだ
+
+<ContentImage path="2026/12-22/kazukichi/02.png" width="600" />
+
+### プラグインにする
+
+- プラグインは、値の中の `数値den` を探して、式で計算した値に置き換えるだけ
+
+```js
+// 30den や 1.5den のような「数値den」を探す
+const DEN = /(?<![\w.-])(\d*\.?\d+)den\b/g;
+
+export default function denier(options = {}) {
+  return {
+    postcssPlugin: 'postcss-denier',
+    Declaration(decl) {
+      decl.value = decl.value.replace(DEN, (_, n) =>
+        String(Number(toOpacity(Number(n), options).toFixed(3))),
+      );
+    },
+  };
+}
+```
+
+- `toOpacity` が、上の式でデニールをopacityに変換する関数
+  - ※ `decl` は、`opacity: 30den` のような宣言1つ分
+- これで、次のように変換される
+
+```css
+.a { opacity: 30den; } /* → 0.576 */
+.b { opacity: 80den; } /* → 0.898 */
+```
+
+- デモでデニールを動かすと、透け感が変わる
+  - ※ `30den` の変換はビルド時に済んでいるので、デモではスライダーで動かせるように、同じ式をブラウザで計算している
+
+<ContentImage path="2026/12-22/kazukichi/03.gif" width="300" />
+
+### 値として扱う方法の限界
+
+- 係数の35は見た目の目安から決めただけで、デニールの定義とはつながっていない
+- 透け方も均一で、一枚の半透明なフィルムのようになる
+- 本物のタイツは、糸と糸のすき間から、向こう側が見えている
+- それなら、もう一つの方法として糸そのものを描いてみる
+
+## 見た目として扱う ─ Paint APIで編み目を描く
+
+### Paint APIとは
+
+- CSS Houdiniは、CSSをJavaScriptで拡張するための、ブラウザのAPIの集まり
+  - ※ Houdiniでも、CSSに単位を増やすことはできない
+- Paint APIはその一つで、`mask-image` などに使う画像をJavaScriptで描ける
+  - ※ 対応はChrome、EdgeなどのChromium系ブラウザのみで、FirefoxとSafariは未対応(2026年12月時点)
+- 描く処理は、Paint Workletという専用のJavaScriptファイルに書く
+- このファイルは、ページ側のJavaScriptで `CSS.paintWorklet.addModule()` を呼んで読み込む
+  - Viteでは、`?url` を付けてimportしたパスを `addModule()` に渡せば良い
+- 読み込んだ後は、`registerPaint()` で付けた名前を、CSSで `paint(名前)` と書いて呼び出す
+
+### デニールから糸の太さを出す
+
+- 同じ素材で同じ長さなら、糸の重さは断面積に比例する
+- つまり、デニールが2倍なら、糸の断面積も2倍になる
+- 円の面積は直径の2乗に比例するので、断面積が2倍でも、太さ(直径)は約1.4倍(√2倍)にしかならない
+- そのため、太さはデニールの平方根(√)に比例する
+
+<ContentImage path="2026/12-22/kazukichi/04.png" width="600" />
+
+```
+太さ(µm) ≈ 11.1 × √デニール   (ナイロンの場合)
+```
+
+- 30Dなら約61µm、60Dなら約86µm
+  - ※ 11.1は、ナイロンの密度(1.14g/cm³)と、9000mあたりという定義から出る数
+
+### 編み目を描く
+
+- 糸の間隔(糸の中心から次の糸の中心まで)はデニールでは決まらないので、別のパラメータ(`--pitch`)にした
+- 本物のタイツはセーターと同じく、1本の糸を輪にして引っかけながら編んであるが、ここでは縦糸と横糸の格子で単純化した
+- 画面に描くには、µmをCSSのpxに換算する必要がある
+- CSSの1pxは、1/96インチ(約265µm)と決められている
+  - ※ 実際の画面上の大きさは端末によって変わるので、あくまで基準の値
+- 30Dの糸(約61µm)は1pxの4分の1ほどしかないので、そのままでは糸として見えない
+- そこで、倍率(`--zoom`)をかけて拡大してから、縦糸と横糸を並べて描く
+
+```js
+registerPaint('knit', class {
+  static get inputProperties() {
+    return ['--denier', '--pitch', '--zoom'];
+  }
+
+  paint(ctx, size, props) {
+    const denier = num(props, '--denier', 30);
+    const pitch = num(props, '--pitch', 175); // 糸の中心から中心まで(µm)
+    const zoom = num(props, '--zoom', 1);
+
+    const widthPx = (diameterUm(denier) * zoom) / UM_PER_PX; // 糸の太さ(px)
+    const pitchPx = (pitch * zoom) / UM_PER_PX; // 糸の間隔(px)
+
+    for (let x = 0; x < size.width; x += pitchPx) ctx.fillRect(x, 0, widthPx, size.height);
+    for (let y = 0; y < size.height; y += pitchPx) ctx.fillRect(0, y, size.width, widthPx);
+  }
+});
+```
+
+- `diameterUm` は前の小見出しの式で糸の太さを出す関数、`UM_PER_PX` は1pxあたりのµm(約265)
+  - ※ `num` は、CSSの値を数値として読む小さな関数
+- CSSでは、デニールと間隔と倍率を指定して、描いた画像をマスクにする
+
+```css
+.tights {
+  --denier: 30;
+  --pitch: 175; /* 糸の間隔(µm) */
+  --zoom: 10;   /* 10倍に拡大 */
+  mask-image: paint(knit); /* 描いた糸の部分だけが見える */
+}
+```
+
+- 間隔を別のパラメータにしたので、伸ばして履いたときにすき間が広がる、という表現もできる
+
+<ContentImage path="2026/12-22/kazukichi/05.gif" width="300" />
+
+## 2つの方法がつながる
+
+### 縮小するとopacityに戻る
+
+- 編み目の倍率を下げていくと、どうなるか
+- 倍率を1(実寸)まで下げると、1pxの中で糸とすき間が平均されて、ほぼ均一な半透明になる
+- つまり、opacityに戻る
+
+<ContentImage path="2026/12-22/kazukichi/06.gif" width="500" />
+
+- 値として扱う方法は、編み目を遠くから見たときの姿だった
+
+### 格子のopacityを式で出す
+
+- 格子なら、遠くから見たときのopacityを式で出せる(糸の太さ w、間隔 p)
+
+```
+opacity = 1 - (1 - w / p)²
+```
+
+- `w / p` は横方向で縦糸が占める割合なので、`1 - w / p` はすき間の割合
+- 縦方向でも横糸のすき間は同じ割合なので、2乗すると、縦糸にも横糸にもかからない部分の面積の割合になる
+- そこだけ光が通るので、1から引いたものがopacity
+
+<ContentImage path="2026/12-22/kazukichi/07.png" width="600" />
+
+- 拡大して描いた編み目の透け具合を実測すると、この式とほぼ一致した
+- 糸の太さはデニールの定義から出るので、係数35のような見た目の目安に頼らずに済む
+- ということで、プラグインの指数関数の式を、この式に切り替えられるようにした
+
+```js
+// postcss.config.js
+export default {
+  plugins: [denier({ model: 'knit', pitch: 175 })],
+};
+```
+
+- 2つの式は、30Dでは同じ値になるが、ほかのデニールでは少しずれる
+
+<ContentImage path="2026/12-22/kazukichi/08.png" width="600" />
+
+- デモで式を切り替えると、30Dでは変わらず、80Dでは格子の方が少し薄くなる
+
+<ContentImage path="2026/12-22/kazukichi/09.gif" width="300" />
+
+- ただし、間隔の175µmは30Dで指数関数の式と一致するように逆算した値で、実物を測ったものではない
+
+## 感想
+
+- 今までCSSやその仲間のSass(SCSS)は書くことがあった
+- しかし、CSSを拡張するという視点で見たことはなかった
+- 今回は2種類のアプローチで拡張した
+- 2つのアプローチがつながるのが面白かった
+- 格子として単純化して扱ったが、実物のタイツの編み目がどうなっているのかにも興味が湧いた
+
+## 参考
+
+- [Units of textile measurement - Wikipedia](https://en.wikipedia.org/wiki/Units_of_textile_measurement)
+- [Denier - SILKNOW Thesaurus](https://skosmos.silknow.org/thesaurus/en/page/?uri=484)
+- [Writing a PostCSS Plugin - PostCSS](https://postcss.org/docs/writing-a-postcss-plugin)
+- [PostCSS - Vite](https://vite.dev/guide/features.html#postcss)
+- [CSS Painting API - MDN](https://developer.mozilla.org/ja/docs/Web/API/CSS_Painting_API)
+- [CSS Painting API - Can I use](https://caniuse.com/css-paint-api)
+- [Explicit URL Imports - Vite](https://vite.dev/guide/assets.html#explicit-url-imports)
+- [CSS Values and Units Module Level 4 - W3C](https://www.w3.org/TR/css-values-4/#absolute-lengths)
