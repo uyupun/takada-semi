@@ -1,6 +1,8 @@
-ignoredBuiltDependencies:
-  - lefthook
+# サプライチェーン攻撃対策
+# 下の一覧にない依存がインストールスクリプトを持っていたらインストールを失敗させる
+strictDepBuilds: true
 
-onlyBuiltDependencies:
+ignoredBuiltDependencies:
   - esbuild
-  - sharp
+  - fsevents
+  - lefthook
