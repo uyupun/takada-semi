@@ -42,6 +42,6 @@ jobs:
         run: pnpm build
 
       - name: Auto-merge
-        uses: oborodice/dependabot-auto-merge@09b4bb7d23d9e8889f21e19aface7723331f34a3 # v2.0.0
+        uses: oborodice/dependabot-auto-merge@c3760be094a91b02501b2bbeda015694f26d638f # v2.0.1
         with:
           update-types: patch,minor
