@@ -39,7 +39,8 @@ jobs:
       - name: Build Astro
         run: pnpm build
 
-  actionlint:
+  # コミット時に lefthook で動く検査を、CI でも修正なしで行う
+  lint:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -53,11 +54,30 @@ jobs:
           install: true
           cache: true
 
+      - name: Get pnpm store directory
+        shell: bash
+        run: |
+          echo "STORE_PATH=$(pnpm store path --silent)" >> "$GITHUB_ENV"
+
+      - name: Set pnpm cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run Biome
+        run: pnpm exec biome ci --error-on-warnings
+
       - name: Run actionlint
         run: actionlint
 
   auto-merge:
-    needs: [build, actionlint]
+    needs: [build, lint]
     if: github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     # マージするため、このジョブにだけ書き込みを許可する
