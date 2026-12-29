@@ -4,16 +4,23 @@ on:
   push:
     branches:
       - main
-  # GITHUB_TOKENによるpushではpushイベントが発火しないため、mainへpushするワークフローの完了を契機にする
+  # GITHUB_TOKENによるマージではpushイベントが発火しないため、DependabotのPRのCI完了を契機にする
   workflow_run:
     workflows:
-      - Dependabot auto-merge
+      - CI
     types:
       - completed
+    branches:
+      - 'dependabot/**'
   workflow_dispatch:
 
 permissions:
   contents: read
+
+# デプロイが重なると失敗するため、実行中のものが終わるまで待たせる
+concurrency:
+  group: pages
+  cancel-in-progress: false
 
 jobs:
   build:
