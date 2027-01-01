@@ -10,6 +10,9 @@ permissions:
 
 jobs:
   assign:
+    # フォークからの PR では動かさない: GitHub が読むだけのトークンしか渡さず(上の permissions でも増えない)、担当者を足せずに落ちるため。
+    # head.repo.fork で見分けないのは、フォークの中だけで開いた PR でも真になり、そこで動かなくなるため
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - name: Assign PR author
